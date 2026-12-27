@@ -39,7 +39,7 @@ export default function RoleSelection({ onContinue }) {
             </p>
           </div>
 
-          <div className="brand-footer">PHASE I PROJECT</div>
+          <div className="brand-footer"></div>
         </div>
 
         <div className="login-form-panel">
