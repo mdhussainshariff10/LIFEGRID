@@ -9,7 +9,7 @@ import {
   useMapEvents,
 } from "react-leaflet";
 
-const initialCenter = [20.5937, 78.9629];
+const initialCenter = [12.2958, 76.6394]; // Mysuru
 
 function MapClickHandler({ onPickLocation }) {
   useMapEvents({
@@ -24,23 +24,32 @@ function MapClickHandler({ onPickLocation }) {
   return null;
 }
 
-function FitMap({ pickup, destination, routePositions }) {
+function FitMap({ ambulanceLocation, pickup, destination, routePositions }) {
   const map = useMap();
 
   useEffect(() => {
     if (routePositions?.length > 1) {
       map.fitBounds(routePositions, { padding: [35, 35] });
-    } else if (pickup) {
-      map.flyTo([pickup.lat, pickup.lon], 14);
-    } else if (destination) {
-      map.flyTo([destination.lat, destination.lon], 14);
+      return;
     }
-  }, [map, pickup, destination, routePositions]);
+
+    const points = [];
+    if (ambulanceLocation) points.push([ambulanceLocation.lat, ambulanceLocation.lon]);
+    if (pickup) points.push([pickup.lat, pickup.lon]);
+    if (destination) points.push([destination.lat, destination.lon]);
+
+    if (points.length > 1) {
+      map.fitBounds(points, { padding: [45, 45], maxZoom: 15 });
+    } else if (points.length === 1) {
+      map.flyTo(points[0], 15);
+    }
+  }, [map, ambulanceLocation, pickup, destination, routePositions]);
 
   return null;
 }
 
 export default function MapView({
+  ambulanceLocation,
   pickup,
   destination,
   routePositions = [],
@@ -50,7 +59,7 @@ export default function MapView({
     <div className="map-shell">
       <MapContainer
         center={initialCenter}
-        zoom={5}
+        zoom={12}
         scrollWheelZoom
         style={{ height: "100%", width: "100%" }}
       >
@@ -62,6 +71,7 @@ export default function MapView({
 
         <MapClickHandler onPickLocation={onPickLocation} />
         <FitMap
+          ambulanceLocation={ambulanceLocation}
           pickup={pickup}
           destination={destination}
           routePositions={routePositions}
@@ -74,29 +84,44 @@ export default function MapView({
           />
         )}
 
-        {pickup && (
+        {ambulanceLocation && (
           <CircleMarker
-            center={[pickup.lat, pickup.lon]}
-            radius={9}
+            center={[ambulanceLocation.lat, ambulanceLocation.lon]}
+            radius={10}
             pathOptions={{
               color: "#ffffff",
               weight: 3,
-              fillColor: "#ff8068",
+              fillColor: "#2478e5",
               fillOpacity: 1,
             }}
           >
-            <Popup>Ambulance pickup</Popup>
+            <Popup>Ambulance current GPS location</Popup>
+          </CircleMarker>
+        )}
+
+        {pickup && (
+          <CircleMarker
+            center={[pickup.lat, pickup.lon]}
+            radius={10}
+            pathOptions={{
+              color: "#ffffff",
+              weight: 3,
+              fillColor: "#22a06b",
+              fillOpacity: 1,
+            }}
+          >
+            <Popup>Patient pickup location</Popup>
           </CircleMarker>
         )}
 
         {destination && (
           <CircleMarker
             center={[destination.lat, destination.lon]}
-            radius={9}
+            radius={10}
             pathOptions={{
               color: "#ffffff",
               weight: 3,
-              fillColor: "#5c4bc8",
+              fillColor: "#7b61d1",
               fillOpacity: 1,
             }}
           >

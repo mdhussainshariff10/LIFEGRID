@@ -1,0 +1,14 @@
+.venv/
+venv/
+node_modules/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+Backend/cache/
+Frontend/node_modules/
+Frontend/dist/
+.vscode/
+.idea/
+Frontend.zip

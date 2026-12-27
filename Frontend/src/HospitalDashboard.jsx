@@ -1,88 +1,109 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { lifegridApi } from "../api";
 
-const facilityOptions = [
-  "Trauma care",
-  "Cardiac care",
-  "Stroke care",
-  "Maternity care",
-  "ICU",
-];
-
-function readRecords(key) {
-  try {
-    return JSON.parse(localStorage.getItem(key) || "[]");
-  } catch {
-    return [];
-  }
-}
+const SELECTED_HOSPITAL_KEY = "lifegrid-selected-hospital-id";
 
 export default function HospitalDashboard({ onLogout }) {
-  const [name, setName] = useState("");
-  const [address, setAddress] = useState("");
-  const [facilities, setFacilities] = useState([]);
-  const [coordinates, setCoordinates] = useState(null);
-  const [hospitals, setHospitals] = useState(() => readRecords("lifegrid-hospitals"));
-  const [alerts, setAlerts] = useState(() => readRecords("lifegrid-alerts"));
+  const [hospitals, setHospitals] = useState([]);
+  const [selectedHospitalId, setSelectedHospitalId] = useState(
+    () => localStorage.getItem(SELECTED_HOSPITAL_KEY) || ""
+  );
+  const [notifications, setNotifications] = useState([]);
+  const [loadingHospitals, setLoadingHospitals] = useState(true);
+  const [loadingNotifications, setLoadingNotifications] = useState(false);
+  const [updatingNotificationId, setUpdatingNotificationId] = useState(null);
   const [message, setMessage] = useState("");
 
-  function captureLocation() {
-    if (!navigator.geolocation) {
-      setMessage("This browser does not support location capture.");
+  const selectedHospital = hospitals.find(
+    (hospital) => String(hospital.id) === String(selectedHospitalId)
+  );
+
+  async function refreshHospitals() {
+    setLoadingHospitals(true);
+    setMessage("");
+
+    try {
+      const records = await lifegridApi.getHospitals();
+      const list = Array.isArray(records) ? records : [];
+      setHospitals(list);
+
+      const selectionExists = list.some(
+        (hospital) => String(hospital.id) === String(selectedHospitalId)
+      );
+
+      if (selectedHospitalId && !selectionExists) {
+        setSelectedHospitalId("");
+        localStorage.removeItem(SELECTED_HOSPITAL_KEY);
+      }
+    } catch (error) {
+      setMessage(error.message || "Could not load the hospital directory.");
+    } finally {
+      setLoadingHospitals(false);
+    }
+  }
+
+  async function refreshNotifications(hospitalId = selectedHospitalId) {
+    if (!hospitalId) {
+      setNotifications([]);
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        setCoordinates({ lat: coords.latitude, lon: coords.longitude });
-        setMessage("Hospital location captured.");
-      },
-      () => setMessage("Location was not shared. Try again or enter coordinates later."),
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
-  }
+    setLoadingNotifications(true);
+    setMessage("");
 
-  function toggleFacility(facility) {
-    setFacilities((current) =>
-      current.includes(facility)
-        ? current.filter((item) => item !== facility)
-        : [...current, facility]
-    );
-  }
-
-  function saveHospital(event) {
-    event.preventDefault();
-
-    if (!coordinates) {
-      setMessage("Capture this hospital’s location before saving.");
-      return;
+    try {
+      const records = await lifegridApi.getHospitalNotifications(hospitalId);
+      setNotifications(Array.isArray(records) ? records : []);
+    } catch (error) {
+      setNotifications([]);
+      setMessage(error.message || "Could not load hospital notifications.");
+    } finally {
+      setLoadingNotifications(false);
     }
-
-    const record = {
-      id: crypto.randomUUID(),
-      name: name.trim(),
-      address: address.trim(),
-      facilities,
-      coordinates,
-    };
-
-    const updated = [...hospitals, record];
-    localStorage.setItem("lifegrid-hospitals", JSON.stringify(updated));
-    setHospitals(updated);
-    setName("");
-    setAddress("");
-    setFacilities([]);
-    setCoordinates(null);
-    setMessage("Hospital record saved in this browser.");
   }
 
-  function acknowledge(alertId) {
-    const updated = alerts.map((alert) =>
-      alert.id === alertId ? { ...alert, status: "Acknowledged" } : alert
-    );
+  useEffect(() => {
+    refreshHospitals();
+  }, []);
 
-    localStorage.setItem("lifegrid-alerts", JSON.stringify(updated));
-    setAlerts(updated);
+  useEffect(() => {
+    refreshNotifications(selectedHospitalId);
+  }, [selectedHospitalId]);
+
+  function handleHospitalChange(event) {
+    const id = event.target.value;
+    setSelectedHospitalId(id);
+
+    if (id) {
+      localStorage.setItem(SELECTED_HOSPITAL_KEY, id);
+    } else {
+      localStorage.removeItem(SELECTED_HOSPITAL_KEY);
+    }
   }
+
+  async function acknowledgeNotification(notificationId) {
+    setUpdatingNotificationId(notificationId);
+    setMessage("");
+
+    try {
+      await lifegridApi.updateHospitalNotification(
+        notificationId,
+        "Acknowledged"
+      );
+      await refreshNotifications(selectedHospitalId);
+      setMessage("Notification acknowledged.");
+    } catch (error) {
+      setMessage(error.message || "Could not acknowledge the notification.");
+    } finally {
+      setUpdatingNotificationId(null);
+    }
+  }
+
+  const facilities = Array.isArray(selectedHospital?.facilities)
+    ? selectedHospital.facilities.filter(
+        (facility) => facility && String(facility) !== "0"
+      )
+    : [];
 
   return (
     <div className="app-shell">
@@ -90,7 +111,9 @@ export default function HospitalDashboard({ onLogout }) {
         <a className="brand" href="#top">LIFEGRID</a>
         <div className="dash-user">
           <span>Hospital</span>
-          <button className="text-button" onClick={onLogout}>Sign out</button>
+          <button className="text-button" onClick={onLogout}>
+            Sign out
+          </button>
         </div>
       </header>
 
@@ -98,116 +121,152 @@ export default function HospitalDashboard({ onLogout }) {
         <section className="page-intro">
           <p className="eyebrow">HOSPITAL / COORDINATION</p>
           <h1>Hospital dashboard</h1>
-          <p>Register facility information and review incoming ambulance requests.</p>
+          <p>View your hospital details and incoming ambulance requests.</p>
         </section>
+
+        {message && (
+          <p className="form-message" role="status">
+            {message}
+          </p>
+        )}
 
         <div className="feature-grid">
           <section className="panel request-panel">
             <p className="eyebrow">HOSPITAL PROFILE</p>
-            <h2>Register this hospital</h2>
+            <h2>Select your hospital</h2>
 
-            <form onSubmit={saveHospital}>
-              <label htmlFor="hospital-name">Hospital name</label>
-              <input
-                id="hospital-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Enter hospital name"
-                required
-              />
+            <label htmlFor="hospital-select">Hospital</label>
+            <select
+              id="hospital-select"
+              value={selectedHospitalId}
+              onChange={handleHospitalChange}
+              disabled={loadingHospitals || hospitals.length === 0}
+            >
+              <option value="">
+                {loadingHospitals ? "Loading hospitals…" : "Choose a hospital"}
+              </option>
+              {hospitals.map((hospital) => (
+                <option key={hospital.id} value={hospital.id}>
+                  {hospital.name}
+                </option>
+              ))}
+            </select>
 
-              <label htmlFor="hospital-address">Address</label>
-              <input
-                id="hospital-address"
-                value={address}
-                onChange={(event) => setAddress(event.target.value)}
-                placeholder="Enter address or landmark"
-              />
-
-              <span className="form-label">Facilities available</span>
-              <div className="facility-checks">
-                {facilityOptions.map((facility) => (
-                  <label key={facility}>
-                    <input
-                      type="checkbox"
-                      checked={facilities.includes(facility)}
-                      onChange={() => toggleFacility(facility)}
-                    />
-                    {facility}
-                  </label>
-                ))}
-              </div>
-
-              <button className="secondary-button" type="button" onClick={captureLocation}>
-                Capture hospital GPS location
-              </button>
-
-              {coordinates && (
-                <p className="field-hint">
-                  Coordinates: {coordinates.lat.toFixed(5)}, {coordinates.lon.toFixed(5)}
-                </p>
-              )}
-
-              <button className="primary-button" type="submit" disabled={!facilities.length}>
-                Save hospital record
-              </button>
-            </form>
-
-            {message && <p className="form-message" role="status">{message}</p>}
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={refreshHospitals}
+              disabled={loadingHospitals}
+            >
+              {loadingHospitals ? "Refreshing…" : "Refresh hospital list"}
+            </button>
           </section>
 
           <section className="panel">
-            <p className="eyebrow">REGISTERED FACILITIES</p>
-            <h2>Hospital records</h2>
+            <p className="eyebrow">HOSPITAL DETAILS</p>
+            <h2>{selectedHospital?.name || "Your hospital"}</h2>
 
-            {hospitals.length === 0 ? (
+            {!selectedHospital ? (
               <div className="empty-content">
-                <h3>No hospital records yet</h3>
-                <p>Complete the profile form to make this hospital available for matching.</p>
+                <h3>Select your hospital</h3>
+                <p>Your hospital details will appear here.</p>
               </div>
             ) : (
               <div className="hospital-list">
-                {hospitals.map((hospital) => (
-                  <article className="hospital-item" key={hospital.id}>
-                    <div>
-                      <h3>{hospital.name}</h3>
-                      <p>{hospital.facilities.join(", ")}</p>
-                      <small>{hospital.address}</small>
-                    </div>
-                  </article>
-                ))}
+                <article className="hospital-item">
+                  <div>
+                    <p>{selectedHospital.address || "Address not supplied"}</p>
+                    <p>
+                      {facilities.length
+                        ? facilities.join(", ")
+                        : "Facility details not supplied"}
+                    </p>
+                    <p>
+                      {Number(selectedHospital.available_beds) > 0
+                        ? `${selectedHospital.available_beds} listed beds`
+                        : "Bed count not supplied"}
+                    </p>
+                    <p>
+                      {selectedHospital.phone && selectedHospital.phone !== "0"
+                        ? selectedHospital.phone
+                        : "Phone number not supplied"}
+                    </p>
+                  </div>
+                </article>
               </div>
             )}
           </section>
 
           <section className="panel">
             <p className="eyebrow">INCOMING EMERGENCIES</p>
-            <h2>Ambulance notifications</h2>
+            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+              <h2 style={{ marginRight: "auto" }}>Ambulance notifications</h2>
+              <button
+                className="secondary-button"
+                type="button"
+                onClick={() => refreshNotifications()}
+                disabled={!selectedHospitalId || loadingNotifications}
+              >
+                {loadingNotifications ? "Refreshing…" : "Refresh"}
+              </button>
+            </div>
 
-            {alerts.length === 0 ? (
+            {!selectedHospital ? (
+              <div className="empty-content">
+                <h3>Choose your hospital first</h3>
+                <p>Incoming requests for that hospital will appear here.</p>
+              </div>
+            ) : loadingNotifications ? (
+              <div className="empty-content">
+                <p>Loading notifications…</p>
+              </div>
+            ) : notifications.length === 0 ? (
               <div className="empty-content">
                 <h3>No incoming cases</h3>
-                <p>Ambulance notifications will appear here when a hospital is selected.</p>
+                <p>There are no notifications for {selectedHospital.name} yet.</p>
               </div>
             ) : (
               <div className="hospital-list">
-                {alerts.map((alert) => (
-                  <article className="hospital-item" key={alert.id}>
-                    <div>
-                      <h3>{alert.emergency} request</h3>
-                      <p>Pickup: {alert.location}</p>
-                      <small>For {alert.hospitalName} · {alert.status}</small>
-                    </div>
-                    {alert.status !== "Acknowledged" && (
-                      <button
-                        className="secondary-button"
-                        onClick={() => acknowledge(alert.id)}
-                      >
-                        Acknowledge
-                      </button>
-                    )}
-                  </article>
-                ))}
+                {notifications.map((notification) => {
+                  const acknowledged =
+                    String(notification.status).toLowerCase() === "acknowledged";
+
+                  return (
+                    <article className="hospital-item" key={notification.id}>
+                      <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+                        <h3>{notification.message || "Incoming emergency"}</h3>
+                        <p>Emergency ID: {notification.emergency_id}</p>
+                        <small>
+                          {notification.status || "Pending"}
+                          {notification.created_at
+                            ? ` · ${new Date(notification.created_at).toLocaleString()}`
+                            : ""}
+                        </small>
+
+                        <div style={{ marginTop: "10px" }}>
+                          <button
+                            className="secondary-button"
+                            type="button"
+                            style={{ display: "inline-block" }}
+                            onClick={() =>
+                              acknowledgeNotification(notification.id)
+                            }
+                            disabled={
+                              acknowledged ||
+                              updatingNotificationId === notification.id
+                            }
+                          >
+                            {acknowledged
+                              ? "Acknowledged"
+                              : updatingNotificationId === notification.id
+                                ? "Updating…"
+                                : "Acknowledge"}
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </section>
